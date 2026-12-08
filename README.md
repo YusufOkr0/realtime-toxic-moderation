@@ -58,32 +58,6 @@ Her yoruma "temiz" diyen bir model de %89,8 accuracy alırdı; bu yüzden asıl 
 İlk model PR-AUC 0,64'teydi. Pipeline'ın her adımı tek tek denenerek (ablasyon) 0,885'e çıkarıldı. En büyük kazanç
 yeni bir algoritmadan değil, Spark LogisticRegression'ın varsayılan `standardization` ayarını kapatmaktan geldi.
 
-<details>
-<summary><b>Ablasyon tablosu ve pipeline ayrıntıları</b></summary>
-<br>
-
-| Adım (birikimli) | Doğr. PR-AUC | F1 | Karar |
-| --- | --: | --: | --- |
-| İlk model: kelime + bigram TF-IDF, varsayılan ayarlar, sınıf ağırlıklı | 0,637 | 0,63 | başlangıç |
-| `standardization=False` | 0,747 | 0,71 | tutuldu |
-| Temizlik düzeltmesi + L2 Normalizer + bigram yok | 0,836 | 0,76 | tutuldu |
-| Sınıf ağırlığı yok (yalnızca eşik ayarı) | 0,872 | 0,79 | tutuldu |
-| Binary TF (kelime var / yok) | 0,872 | 0,79 | tutuldu |
-| **+ harf 4-gram** | **0,885** | **0,80** | **final** |
-| + kelime bigram (geri) | 0,885 | 0,80 | alınmadı |
-
-**Final pipeline** (tek bir Spark MLlib `Pipeline`, [training/pipeline.py](training/pipeline.py)):
-
-1. `SQLTransformer`: küçük harf, URL → `urltoken`, IP → `iptoken`, `caps_ratio` (büyük harf oranı)
-2. Kelime TF-IDF: `RegexTokenizer` → `CountVectorizer` (binary) → `IDF` → `Normalizer`
-3. Harf 4-gram TF-IDF: `RegexTokenizer` → `NGram(4)` → `HashingTF` → `IDF` → `Normalizer`
-4. `VectorAssembler` (103.929 özellik) → `LogisticRegression` (`standardization=False`, karar eşiği 0,28)
-
-Temizlik de pipeline'ın içinde olduğu için eğitim verisi ve canlı mesajlar birebir aynı işlemden geçer.
-Ayrıntılar: [reports/ablation.md](reports/ablation.md) · [reports/metrics.md](reports/metrics.md) · [reports/eda.md](reports/eda.md)
-
-</details>
-
 ## Nasıl çalışır
 
 ```mermaid
@@ -241,11 +215,3 @@ Spark MLlib ile, akışla aynı Spark imajında (<code>trainer</code> servisi). 
 ```
 
 </details>
-
-## Proje
-
-Sakarya Üniversitesi, Yazılım Mühendisliği · **Data Analytics** dönem projesi · Yusuf Okur.
-Ayrıntılı dokümantasyon (veri seti, yöntemler, akış şemaları, zaman çizelgesi, bulgular):
-[docs/Project_Documentation.pdf](docs/Project_Documentation.pdf).
-
-Veri seti: Jigsaw / Conversation AI, *Toxic Comment Classification Challenge* (Kaggle).
