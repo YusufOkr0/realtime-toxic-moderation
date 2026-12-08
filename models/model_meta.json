@@ -1,0 +1,27 @@
+{
+  "model_dir": "models/toxic_pipeline",
+  "spark_version": "4.3.0",
+  "trained_at": "2026-12-08T05:51:42Z",
+  "train_seconds": 580,
+  "fit_rows": 94817,
+  "validation_rows": 16882,
+  "positive_rate": 0.1021,
+  "n_features": 103929,
+  "reg_param_search": [
+    {
+      "regParam": 1e-06,
+      "val_pr_auc": 0.8808
+    },
+    {
+      "regParam": 3e-06,
+      "val_pr_auc": 0.8854
+    },
+    {
+      "regParam": 1e-05,
+      "val_pr_auc": 0.8833
+    }
+  ],
+  "reg_param": 3e-06,
+  "threshold": 0.28,
+  "validation_f1": 0.8002
+}

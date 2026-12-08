@@ -1,0 +1,218 @@
+name: toxic-stream
+
+# ---------------------------------------------------------------------------
+# Kafka: 3 düğümlü KRaft kümesi (ZooKeeper yok).
+# Her düğüm hem broker hem controller. Controller'lar 3'lü bir oylama grubu
+# (quorum) oluşturur; bir düğüm düşse bile kalan 2'si çoğunluğu sağlar.
+# Konteynerler birbirine kafka-1:9092, kafka-2:9092, kafka-3:9092 ile ulaşır.
+# ---------------------------------------------------------------------------
+x-kafka: &kafka
+  image: apache/kafka:4.3.2
+  environment: &kafka-env
+    CLUSTER_ID: "dG94aWMtc3RyZWFtLWtyYWZ0"
+    KAFKA_PROCESS_ROLES: broker,controller
+    KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+    KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+    KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+    KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+    KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+    KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"        # topic'leri kafka-init oluşturur
+    KAFKA_DEFAULT_REPLICATION_FACTOR: 2
+    KAFKA_MIN_INSYNC_REPLICAS: 1
+    KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 2
+    KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 2
+    KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    KAFKA_LOG_DIRS: /var/lib/kafka/data
+    KAFKA_HEAP_OPTS: "-Xms384m -Xmx384m"
+  healthcheck:
+    test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+    interval: 5s
+    timeout: 10s
+    retries: 30
+    start_period: 15s
+  restart: unless-stopped
+  mem_limit: 768m
+
+services:
+  kafka-1:
+    <<: *kafka
+    hostname: kafka-1
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092
+    volumes: [kafka-1-data:/var/lib/kafka/data]
+
+  kafka-2:
+    <<: *kafka
+    hostname: kafka-2
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092
+    volumes: [kafka-2-data:/var/lib/kafka/data]
+
+  kafka-3:
+    <<: *kafka
+    hostname: kafka-3
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092
+    volumes: [kafka-3-data:/var/lib/kafka/data]
+
+  # Tek seferlik: topic'leri oluşturur, açıklamasını yazdırır ve çıkar.
+  #   comments.raw        : producer + canlı yayın arayüzü -> Spark ve arayüz okur
+  #   comments.moderation : Spark'ın kararları             -> canlı yayın arayüzü okur
+  kafka-init:
+    image: apache/kafka:4.3.2
+    depends_on:
+      kafka-1: { condition: service_healthy }
+      kafka-2: { condition: service_healthy }
+      kafka-3: { condition: service_healthy }
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        for t in comments.raw comments.moderation; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --create --if-not-exists \
+            --topic "$$t" --partitions 3 --replication-factor 2
+        done
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-1:9092 --describe
+    restart: "no"
+
+  # ---------------------------------------------------------------------------
+  # Producer: stream parçasındaki yorumları comments.raw topic'ine gönderir.
+  # Hız .env içindeki RATE ile ayarlanır (saniyedeki mesaj sayısı).
+  # ---------------------------------------------------------------------------
+  producer:
+    build: ./producer
+    image: toxic-stream-producer:1.0
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      TOPIC: comments.raw
+      STREAM_PATH: /data/stream
+      RATE: ${RATE:-3}
+      LIMIT: ${LIMIT:-0}
+    volumes:
+      - ./data/splits/stream:/data/stream:ro
+    restart: on-failure
+    mem_limit: 512m
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL: Spark'ın tahmin sonuçları burada saklanır, dashboard buradan okur.
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-toxic}
+      POSTGRES_USER: ${POSTGRES_USER:-toxic}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-toxic}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    mem_limit: 512m
+
+  # ---------------------------------------------------------------------------
+  # Spark Structured Streaming: comments.raw -> model -> predictions + comments.moderation
+  # Spark UI: http://localhost:4040
+  # ---------------------------------------------------------------------------
+  spark-stream:
+    build:
+      context: .
+      dockerfile: spark/Dockerfile
+    image: toxic-stream-spark:4.3.0
+    command: ["python", "streaming/stream_job.py"]
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+    ports:
+      - "4040:4040"
+    environment:
+      KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      PG_HOST: postgres
+      PG_DB: ${POSTGRES_DB:-toxic}
+      PG_USER: ${POSTGRES_USER:-toxic}
+      PG_PASSWORD: ${POSTGRES_PASSWORD:-toxic}
+      TRIGGER_SECONDS: ${TRIGGER_SECONDS:-1}
+      MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-500}
+      SPARK_DRIVER_MEMORY: 2g
+    volumes:
+      - ./streaming:/app/streaming:ro
+      - ./models:/app/models:ro
+      - spark-checkpoints:/checkpoints
+    restart: unless-stopped
+    mem_limit: 3g
+
+  # ---------------------------------------------------------------------------
+  # Streamlit analiz paneli: http://localhost:8501
+  # ---------------------------------------------------------------------------
+  dashboard:
+    build: ./dashboard
+    image: toxic-stream-dashboard:1.0
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports:
+      - "8501:8501"
+    environment:
+      PG_HOST: postgres
+      PG_DB: ${POSTGRES_DB:-toxic}
+      PG_USER: ${POSTGRES_USER:-toxic}
+      PG_PASSWORD: ${POSTGRES_PASSWORD:-toxic}
+      DISPLAY_TZ: Europe/Istanbul
+    restart: unless-stopped
+    mem_limit: 512m
+
+  # ---------------------------------------------------------------------------
+  # Canlı yayın arayüzü: http://localhost:8080
+  # comments.raw'daki yorumları sohbette gösterir, comments.moderation'daki karara göre
+  # toksik olanları siler; izleyicinin yazdığı mesajı comments.raw'a gönderir.
+  # ---------------------------------------------------------------------------
+  live-ui:
+    build: ./live-ui
+    image: toxic-stream-live-ui:1.0
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+    ports:
+      - "8080:8000"
+    environment:
+      KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    volumes:
+      - ./live-ui/media:/app/media:ro
+    restart: unless-stopped
+    mem_limit: 256m
+
+  # ---------------------------------------------------------------------------
+  # Çevrimdışı işler (EDA, veri bölme, model eğitimi). `docker compose up` ile
+  # başlamaz; tek seferlik çalıştırılır:
+  #   docker compose run --rm trainer python training/split_data.py
+  # ---------------------------------------------------------------------------
+  trainer:
+    build:
+      context: .
+      dockerfile: spark/Dockerfile
+    image: toxic-stream-spark:4.3.0
+    profiles: ["tools"]
+    volumes:
+      - ./:/app
+    environment:
+      SPARK_DRIVER_MEMORY: 3g
+    mem_limit: 4g
+
+volumes:
+  kafka-1-data:
+  kafka-2-data:
+  kafka-3-data:
+  pg-data:
+  spark-checkpoints:

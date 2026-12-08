@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Real-Time Toxic Comment Moderation — Project Documentation</title>
+<!--
+  Project documentation (Data Analytics semester project).
+  PDF: open in Chrome and print to PDF, or run
+  chrome --headless --no-pdf-header-footer --print-to-pdf=docs/Project_Documentation.pdf docs/report.html
+-->
+<style>
+  @page { size: A4; margin: 17mm 17mm 18mm; @bottom-center { content: counter(page); font: 9pt "Segoe UI", Arial, sans-serif; color: #777; } }
+  @page :first { @bottom-center { content: none; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 10.2pt/1.45 Cambria, Georgia, "Times New Roman", serif; color: #1b1b1b; text-align: justify; hyphens: auto; }
+  h1, h2, h3, th, figcaption, .cover, .label { font-family: "Segoe UI", Arial, sans-serif; }
+  h2 { font-size: 13pt; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 1.2px solid #1b1b1b; break-after: avoid; }
+  h3 { font-size: 10.5pt; margin: 12px 0 4px; break-after: avoid; }
+  p { margin: 0 0 7px; }
+  ul { margin: 0 0 8px; padding-left: 18px; }
+  li { margin-bottom: 2px; }
+  code { font: 8.8pt Consolas, monospace; background: #f2f3f5; padding: 0 3px; border-radius: 2px; }
+  a { color: #1a4f9c; text-decoration: none; }
+
+  table { border-collapse: collapse; width: 100%; margin: 4px 0 4px; font-size: 8.9pt; line-height: 1.35; break-inside: avoid; text-align: left; }
+  th { background: #eef1f5; font-weight: 600; font-size: 8.6pt; }
+  th, td { border: 0.8px solid #c9ced6; padding: 3px 6px; vertical-align: top; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.best td { font-weight: 700; }
+  .caption { font: 8.6pt "Segoe UI", Arial, sans-serif; color: #444; margin: 2px 0 10px; text-align: left; }
+  .caption b, figcaption b { color: #1b1b1b; }
+  figure { margin: 8px 0 10px; break-inside: avoid; text-align: center; }
+  figure img, figure svg { max-width: 100%; display: block; margin: 0 auto; }
+  figure img.shot { border: 0.8px solid #c9ced6; }
+  figcaption { font-size: 8.6pt; color: #444; margin-top: 4px; text-align: left; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+  .two > * { min-width: 0; }
+  .two figure img { max-height: 78mm; width: auto; }
+  .avoid { break-inside: avoid; }
+  .page-break { break-before: page; }
+
+  /* ----------------------------------------------------------- cover */
+  .cover { height: 258mm; display: flex; flex-direction: column; text-align: center; break-after: page; }
+  .cover .uni { font-size: 15pt; font-weight: 700; letter-spacing: .6px; margin-top: 10mm; }
+  .cover .dept { font-size: 11.5pt; color: #333; margin-top: 3px; }
+  .cover .course { margin-top: 38mm; font-size: 11pt; letter-spacing: 2px; color: #555; text-transform: uppercase; }
+  .cover h1 { font-size: 23pt; line-height: 1.25; margin: 6mm 12mm 0; font-weight: 700; }
+  .cover .sub { font-size: 12pt; color: #444; margin-top: 4mm; }
+  .cover .rule { width: 60mm; height: 1.5px; background: #1b1b1b; margin: 12mm auto; }
+  .cover table.people { width: auto; margin: 0 auto; font-size: 11pt; border: 0; text-align: left; }
+  .cover table.people td { border: 0; padding: 3px 10px; }
+  .cover table.people td:first-child { color: #666; text-align: right; }
+  .cover .date { margin-top: auto; font-size: 11pt; color: #444; }
+
+  /* ----------------------------------------------------------- diagrams */
+  svg text { font-family: "Segoe UI", Arial, sans-serif; fill: #1b1b1b; }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ COVER -->
+<section class="cover">
+  <div class="uni">SAKARYA UNIVERSITY</div>
+  <div class="dept">Department of Software Engineering</div>
+  <div class="course">Data Analytics · Semester Project</div>
+  <h1>Real-Time Toxic Comment Moderation with Apache Kafka, Spark Structured Streaming and Spark MLlib</h1>
+  <div class="sub">Project Documentation</div>
+  <div class="rule"></div>
+  <table class="people">
+    <tr><td>Prepared by</td><td><b>Yusuf Okur</b></td></tr>
+    <tr><td>Student number</td><td>B221202045</td></tr>
+    <tr><td>Course</td><td>Data Analytics</td></tr>
+    <tr><td>Instructor</td><td>Asst. Prof. Dr. Nur Banu Oğur Etçioğlu</td></tr>
+  </table>
+  <div class="date">December 2026</div>
+</section>
+
+<!-- ============================================================ 1 -->
+<h2>1. Summary</h2>
+<p>This project implements an end-to-end, small-scale streaming analytics system that moderates the comments of a live
+broadcast chat in real time. Comments are published to an Apache Kafka cluster running in KRaft mode, consumed by
+Spark Structured Streaming, and classified as <i>toxic</i> or <i>clean</i> by a Spark MLlib pipeline that was trained
+offline on the Jigsaw Toxic Comment Classification dataset. Every prediction is stored in PostgreSQL and visualised on an
+auto-refreshing Streamlit dashboard; the decisions are also written back to Kafka, where a live stream web page removes
+toxic messages from the chat. The question addressed is whether an incoming comment is toxic and how quickly this
+decision can be made on a live stream. On a held-out test set of 23,936 comments the final model reaches a
+<b>ROC-AUC of 0.978, a PR-AUC of 0.895 and an F1 score of 0.80</b> for the toxic class. In the running system the median
+time from a comment entering Kafka to its prediction being stored is <b>1.2–1.5 s</b>, and toxic messages disappear from
+the chat within 1.5–3 s. An ablation study showed that the largest single improvement came not from a different algorithm
+but from disabling the default feature standardisation of Spark's logistic regression (PR-AUC 0.64 → 0.75).</p>
+
+<!-- ============================================================ 2 -->
+<h2>2. Technologies Used</h2>
+<table>
+  <tr><th style="width:17%">Layer</th><th style="width:30%">Technology</th><th class="n" style="width:9%">Version</th><th>Role in the system</th></tr>
+  <tr><td>Message broker</td><td>Apache Kafka (KRaft mode, no ZooKeeper)</td><td class="n">4.3.2</td><td>Three-node cluster; topics <code>comments.raw</code> and <code>comments.moderation</code></td></tr>
+  <tr><td>Stream processing</td><td>Spark Structured Streaming (PySpark)</td><td class="n">4.3.0</td><td>Reads Kafka, applies the model per micro-batch, writes results</td></tr>
+  <tr><td>Machine learning</td><td>Spark MLlib <code>Pipeline</code></td><td class="n">4.3.0</td><td>Cleaning, TF-IDF features and logistic regression in one saved model</td></tr>
+  <tr><td>Results store</td><td>PostgreSQL</td><td class="n">17</td><td>Table <code>predictions</code> (timestamps, text preview, probability, class, true label)</td></tr>
+  <tr><td>Dashboard</td><td>Streamlit</td><td class="n">1.68</td><td>Live analytics panel refreshed every 5 s</td></tr>
+  <tr><td>Live stream demo</td><td>FastAPI + WebSocket</td><td class="n">0.165</td><td>Chat that removes toxic messages; viewers can post their own messages</td></tr>
+  <tr><td>Producer</td><td>Python + confluent-kafka</td><td class="n">3.12 / 2.x</td><td>Replays the stream split as JSON messages at a configurable rate</td></tr>
+  <tr><td>Deployment</td><td>Docker Compose</td><td class="n">–</td><td>All services started with a single command</td></tr>
+</table>
+<p class="caption"><b>Table 1.</b> Technology stack.</p>
+<p>All components ran locally with Docker Desktop on a laptop with 16 GB of RAM (Windows 11, WSL 2). Training, analysis
+and streaming jobs share one Spark image (<code>apache/spark:4.3.0-scala2.13-java21-python3-ubuntu</code>, Python 3.10)
+in which the Kafka and PostgreSQL connectors are resolved at build time. Stream monitoring (input rate, processing
+rate, batch duration) is available in the Spark UI on port 4040.</p>
+
+<!-- ============================================================ 3 -->
+<h2>3. Dataset Description</h2>
+<div class="two">
+<div>
+<table>
+  <tr><th style="width:30%">Property</th><th>Value</th></tr>
+  <tr><td>Source</td><td>Kaggle, <a href="https://www.kaggle.com/c/jigsaw-toxic-comment-classification-challenge/data">Jigsaw Toxic Comment Classification Challenge</a>, <code>train.csv</code></td></tr>
+  <tr><td>Content</td><td>English Wikipedia talk-page comments labelled by human raters</td></tr>
+  <tr><td>Size</td><td>159,571 comments, 68.8 MB</td></tr>
+  <tr><td>Columns</td><td><code>id</code>, <code>comment_text</code> and six binary labels: <code>toxic</code>, <code>severe_toxic</code>, <code>obscene</code>, <code>threat</code>, <code>insult</code>, <code>identity_hate</code></td></tr>
+  <tr><td>Target</td><td><code>is_toxic</code> = 1 if any of the six labels is 1 (10.17% positive)</td></tr>
+</table>
+<p class="caption"><b>Table 2.</b> Dataset overview.</p>
+</div>
+<div>
+<table>
+  <tr><th>Split</th><th>Purpose</th><th class="n">Rows</th></tr>
+  <tr><td>train (70%)</td><td>Model fitting; 15% of it held out for hyper-parameter and threshold selection</td><td class="n">111,699</td></tr>
+  <tr><td>test (15%)</td><td>Hold-out evaluation, used once at the end</td><td class="n">23,936</td></tr>
+  <tr><td>stream (15%)</td><td>Replayed through Kafka to simulate live traffic</td><td class="n">23,936</td></tr>
+</table>
+<p class="caption"><b>Table 3.</b> Stratified split (seed 42, deterministic hash ordering in Spark); every split keeps the 10.17% positive rate and no comment appears in two splits.</p>
+</div>
+</div>
+<p><b>Data quality.</b> The exploratory analysis (performed in Spark) found no missing values, empty comments, duplicate
+identifiers or duplicate texts. The main issues are: (i) strong class imbalance, which makes accuracy misleading, so F1
+and PR-AUC are used as the primary metrics; (ii) 931 comments have <code>toxic = 0</code> but another label set to 1 and
+would be lost if only the <code>toxic</code> column were used as target, hence the combined <code>is_toxic</code> label;
+(iii) multi-line texts that require a multi-line CSV parser; (iv) URLs and IP addresses (IP addresses are signatures of
+anonymous Wikipedia users); and (v) highly variable length, from a median of 37 words to spam comments of several
+thousand characters that repeat one word. Writing mostly in upper case is the most class-specific surface signal (8.7%
+of toxic versus 0.5% of clean comments).</p>
+<figure>
+  <img src="images/report/eda_en.png" style="width:96%">
+  <figcaption><b>Figure 1.</b> Exploratory data analysis: (a) prevalence of each label, (b) share of comments with a given characteristic per class.</figcaption>
+</figure>
+
+<!-- ============================================================ 4 -->
+<h2>4. Data Analysis Methods</h2>
+<h3>4.1 Pre-processing and features</h3>
+<p>All pre-processing is part of a single Spark MLlib <code>Pipeline</code>. The saved <code>PipelineModel</code>
+receives the raw <code>comment_text</code>, so training data and live messages undergo exactly the same transformations.</p>
+<table>
+  <tr><th style="width:4%">#</th><th style="width:36%">Stage</th><th>Function</th></tr>
+  <tr><td>1</td><td><code>SQLTransformer</code></td><td>Lower-casing, line breaks to spaces, URLs → <code>urltoken</code>, IP addresses → <code>iptoken</code>; numeric feature <code>caps_ratio</code> (share of upper-case letters, 0 for texts with fewer than five letters)</td></tr>
+  <tr><td>2</td><td><code>RegexTokenizer</code></td><td>Word tokens; stop words are deliberately kept because pronouns such as “you” carry signal in insults</td></tr>
+  <tr><td>3</td><td><code>CountVectorizer</code> (binary) → <code>IDF</code> → <code>Normalizer</code> (L2)</td><td>Word TF-IDF, vocabulary of 50,000 words occurring in at least three comments</td></tr>
+  <tr><td>4</td><td><code>RegexTokenizer</code> → <code>NGram(4)</code> → <code>HashingTF</code> → <code>IDF</code> → <code>Normalizer</code></td><td>Character 4-grams of the first 800 characters (65,536 hashed dimensions); captures morphology and spelling variants (“idiot/idiotic”, “fuuuck”)</td></tr>
+  <tr><td>5</td><td><code>VectorAssembler</code></td><td>Word vector + character vector + <code>caps_ratio</code> → 103,929 features</td></tr>
+  <tr><td>6</td><td><code>LogisticRegression</code></td><td>L2-regularised, <code>standardization=False</code>, no class weights</td></tr>
+</table>
+<p class="caption"><b>Table 4.</b> Stages of the MLlib pipeline.</p>
+
+<h3>4.2 Model selection and evaluation protocol</h3>
+<p>Logistic regression was chosen because it is fast enough to score micro-batches in a fraction of a second, works
+well on sparse high-dimensional text features and yields interpretable coefficients. The regularisation parameter was
+selected on the validation part of the training split by PR-AUC (<code>regParam</code> ∈ {10⁻⁶, 3·10⁻⁶, 10⁻⁵};
+selected 3·10⁻⁶). Instead of class weights, the decision threshold was tuned on the same validation data to maximise
+F1 (0.28) and stored in the model. The test split was used only once, for the final report, with accuracy, precision,
+recall, F1, ROC-AUC and PR-AUC, and compared with a majority-class baseline. Training takes about 10 minutes on the laptop.</p>
+
+<h3>4.3 Ablation study</h3>
+<p>Starting from a first baseline, each pipeline decision was changed one at a time and kept only if it improved
+validation PR-AUC (additional features had to gain at least 0.01).</p>
+<table>
+  <tr><th>Step (cumulative)</th><th class="n">Val. PR-AUC</th><th class="n">Val. ROC-AUC</th><th class="n">Val. F1</th><th class="n">Features</th><th>Decision</th></tr>
+  <tr><td>Baseline: word + bigram TF-IDF, default settings, class weights</td><td class="n">0.637</td><td class="n">0.897</td><td class="n">0.630</td><td class="n">88,393</td><td>starting point</td></tr>
+  <tr><td>Disable feature standardisation (<code>standardization=False</code>)</td><td class="n">0.747</td><td class="n">0.938</td><td class="n">0.706</td><td class="n">88,393</td><td>kept</td></tr>
+  <tr><td>Cleaning fixes, L2 normalisation, remove bigrams</td><td class="n">0.836</td><td class="n">0.963</td><td class="n">0.757</td><td class="n">38,393</td><td>kept</td></tr>
+  <tr><td>Remove class weights (threshold tuning only)</td><td class="n">0.872</td><td class="n">0.972</td><td class="n">0.789</td><td class="n">38,393</td><td>kept</td></tr>
+  <tr><td>Binary term frequencies</td><td class="n">0.872</td><td class="n">0.974</td><td class="n">0.789</td><td class="n">38,393</td><td>kept (neutral)</td></tr>
+  <tr class="best"><td>Add character 4-grams</td><td class="n">0.885</td><td class="n">0.978</td><td class="n">0.800</td><td class="n">103,929</td><td>kept (final)</td></tr>
+  <tr><td>Add word bigrams back</td><td class="n">0.885</td><td class="n">0.978</td><td class="n">0.795</td><td class="n">153,929</td><td>rejected</td></tr>
+</table>
+<p class="caption"><b>Table 5.</b> Ablation on the validation set (16,882 comments); each row builds on the best configuration above it.</p>
+
+<!-- ============================================================ 5 -->
+<h2>5. General Flow Chart</h2>
+<p>The system consists of an offline training part and a real-time part (Figure 2). The Kafka cluster has three nodes,
+each acting as broker and KRaft controller; both topics have three partitions and a replication factor of two, so the
+cluster tolerates the loss of one node. Comments are keyed by <code>comment_id</code>. The raw topic has two independent
+consumers (Spark and the live stream page), and every topic has a consumer. Spark processes one-second micro-batches with
+checkpointing and writes each batch with <code>foreachBatch</code> to PostgreSQL and to <code>comments.moderation</code>.</p>
+<figure>
+<svg viewBox="0 0 1000 625" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3a3a3a"/></marker>
+    <style>
+      .bx{stroke-width:1.3} .w{fill:#fff;stroke:#666} .g{fill:#f3f4f6;stroke:#7a7f87} .k{fill:#e3eefb;stroke:#2d6cb5}
+      .kc{fill:#f4f8fd;stroke:#2d6cb5} .s{fill:#fdf0e2;stroke:#c2661a} .d{fill:#e6f4ea;stroke:#2f8a4c} .u{fill:#eee8fb;stroke:#6b4fc4}
+      .t{font-size:14px;font-weight:600} .m{font-size:12px;fill:#444} .sm{font-size:11px;fill:#555}
+      .ln{stroke:#3a3a3a;stroke-width:1.4;fill:none;marker-end:url(#a)} .ds{stroke-dasharray:6 4}
+      .band{fill:none;stroke:#a9aeb5;stroke-width:1.2;stroke-dasharray:7 5} .bl{font-size:12px;font-weight:700;fill:#6b7078;letter-spacing:.8px}
+    </style>
+  </defs>
+  <!-- offline band -->
+  <rect class="band" x="5" y="5" width="990" height="215" rx="8"/>
+  <text class="bl" x="18" y="26">OFFLINE TRAINING · BATCH SPARK JOBS</text>
+  <rect class="bx w" x="20" y="103" width="140" height="50" rx="6"/>
+  <text class="t" x="90" y="124" text-anchor="middle">Kaggle Jigsaw</text><text class="m" x="90" y="142" text-anchor="middle">train.csv · 159,571 rows</text>
+  <rect class="bx s" x="195" y="103" width="150" height="50" rx="6"/>
+  <text class="t" x="270" y="124" text-anchor="middle">split_data.py</text><text class="m" x="270" y="142" text-anchor="middle">stratified 70 / 15 / 15</text>
+  <rect class="bx g" x="385" y="40" width="130" height="34" rx="5"/><text class="m" x="450" y="61" text-anchor="middle"><tspan font-weight="600">train</tspan> · 111,699</text>
+  <rect class="bx g" x="385" y="111" width="130" height="34" rx="5"/><text class="m" x="450" y="132" text-anchor="middle"><tspan font-weight="600">test</tspan> · 23,936</text>
+  <rect class="bx g" x="385" y="176" width="130" height="34" rx="5"/><text class="m" x="450" y="197" text-anchor="middle"><tspan font-weight="600">stream</tspan> · 23,936</text>
+  <path class="ln" d="M160,128 H195"/>
+  <path class="ln" d="M345,128 L385,57"/><path class="ln" d="M345,128 H385"/><path class="ln" d="M345,128 L385,193"/>
+  <rect class="bx s" x="560" y="32" width="175" height="50" rx="6"/>
+  <text class="t" x="647" y="53" text-anchor="middle">train.py</text><text class="m" x="647" y="71" text-anchor="middle">MLlib Pipeline fit + tuning</text>
+  <path class="ln" d="M515,57 H560"/>
+  <rect class="bx u" x="775" y="32" width="200" height="50" rx="6"/>
+  <text class="t" x="875" y="53" text-anchor="middle">PipelineModel</text><text class="m" x="875" y="71" text-anchor="middle">models/toxic_pipeline</text>
+  <path class="ln" d="M735,57 H775"/>
+  <rect class="bx g" x="775" y="110" width="200" height="36" rx="6"/>
+  <text class="m" x="875" y="133" text-anchor="middle"><tspan font-weight="600">evaluate.py</tspan> · hold-out metrics</text>
+  <path class="ln" d="M875,82 V110"/><path class="ln" d="M515,128 H775"/>
+
+  <!-- cross-band links -->
+  <path class="ln" d="M450,210 V230 H85 V335"/><text class="sm" x="95" y="248">stream split, replayed row by row</text>
+  <path class="ln" d="M975,57 H988 V230 H590 V325"/><text class="sm" x="600" y="248">PipelineModel.load at start-up</text>
+  <g transform="translate(0,25)">
+  <!-- online band -->
+    <rect class="band" x="5" y="240" width="990" height="355" rx="8"/>
+    <text class="bl" x="105" y="261">REAL-TIME STREAMING · DOCKER COMPOSE</text>
+  
+    <rect class="bx w" x="20" y="310" width="130" height="56" rx="6"/>
+    <text class="t" x="85" y="333" text-anchor="middle">Producer</text><text class="m" x="85" y="352" text-anchor="middle">JSON · RATE msg/s</text>
+  
+    <rect class="bx kc" x="185" y="275" width="240" height="225" rx="8"/>
+    <text class="t" x="197" y="296">Apache Kafka 4.3 · KRaft</text>
+    <rect class="bx k" x="200" y="318" width="210" height="40" rx="5"/>
+    <text class="m" x="305" y="335" text-anchor="middle" font-weight="600">comments.raw</text><text class="sm" x="305" y="351" text-anchor="middle">3 partitions · replication 2</text>
+    <rect class="bx k" x="200" y="370" width="210" height="40" rx="5"/>
+    <text class="m" x="305" y="387" text-anchor="middle" font-weight="600">comments.moderation</text><text class="sm" x="305" y="403" text-anchor="middle">3 partitions · replication 2</text>
+    <rect class="bx w" x="200" y="425" width="64" height="38" rx="5"/><text class="m" x="232" y="442" text-anchor="middle">kafka-1</text><text class="sm" x="232" y="456" text-anchor="middle">broker+ctrl</text>
+    <rect class="bx w" x="273" y="425" width="64" height="38" rx="5"/><text class="m" x="305" y="442" text-anchor="middle">kafka-2</text><text class="sm" x="305" y="456" text-anchor="middle">broker+ctrl</text>
+    <rect class="bx w" x="346" y="425" width="64" height="38" rx="5"/><text class="m" x="378" y="442" text-anchor="middle">kafka-3</text><text class="sm" x="378" y="456" text-anchor="middle">broker+ctrl</text>
+    <text class="sm" x="200" y="484">no ZooKeeper · Raft quorum of 3 controllers</text>
+    <path class="ln" d="M150,338 H200"/>
+  
+    <rect class="bx s" x="490" y="300" width="205" height="100" rx="6"/>
+    <text class="t" x="592" y="322" text-anchor="middle">Spark Structured Streaming</text>
+    <text class="sm" x="592" y="341" text-anchor="middle">readStream · 1 s micro-batches</text>
+    <text class="sm" x="592" y="356" text-anchor="middle">from_json → PipelineModel.transform</text>
+    <text class="sm" x="592" y="371" text-anchor="middle">foreachBatch → PostgreSQL + Kafka</text>
+    <text class="sm" x="592" y="386" text-anchor="middle">Spark UI :4040 · checkpoint</text>
+    <path class="ln" d="M410,338 H490"/><text class="sm" x="450" y="332" text-anchor="middle">read</text>
+    <path class="ln" d="M490,390 H410"/><text class="sm" x="450" y="384" text-anchor="middle">decisions</text>
+  
+    <rect class="bx d" x="725" y="318" width="115" height="44" rx="6"/>
+    <text class="t" x="782" y="337" text-anchor="middle">PostgreSQL</text><text class="sm" x="782" y="353" text-anchor="middle">predictions table</text>
+    <path class="ln" d="M695,340 H725"/>
+    <rect class="bx d" x="870" y="318" width="115" height="44" rx="6"/>
+    <text class="t" x="927" y="337" text-anchor="middle">Streamlit</text><text class="sm" x="927" y="353" text-anchor="middle">dashboard :8501</text>
+    <path class="ln" d="M840,340 H870"/>
+  
+    <rect class="bx u" x="520" y="450" width="300" height="50" rx="6"/>
+    <text class="t" x="670" y="471" text-anchor="middle">Live stream web page</text><text class="m" x="670" y="489" text-anchor="middle">FastAPI + WebSocket · :8080</text>
+    <path class="ln" d="M425,466 H520"/><text class="sm" x="472" y="460" text-anchor="middle">both topics</text>
+    <path class="ln ds" d="M520,486 H425"/><text class="sm" x="472" y="500" text-anchor="middle">viewer messages</text>
+    <rect class="bx g" x="850" y="450" width="135" height="50" rx="6"/>
+    <text class="t" x="917" y="471" text-anchor="middle">Viewers</text><text class="sm" x="917" y="488" text-anchor="middle">chat in the browser</text>
+    <path class="ln" d="M820,475 H850"/>
+    <text class="sm" x="20" y="580">Solid arrows: data flow · dashed arrow: messages typed by viewers, which follow the same path through Spark.</text>
+  </g>
+</svg>
+<figcaption><b>Figure 2.</b> System architecture: offline training (top) and the real-time pipeline (bottom).</figcaption>
+</figure>
+
+<figure>
+<svg viewBox="0 0 1000 466" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3a3a3a"/></marker>
+    <style>
+      .p{stroke-width:1.3} .lf{stroke:#a9aeb5;stroke-width:1.1;stroke-dasharray:5 5}
+      .q{stroke:#3a3a3a;stroke-width:1.4;fill:none;marker-end:url(#b)} .qd{stroke-dasharray:6 4}
+      .h{font-size:12.5px;font-weight:600} .hs{font-size:11px;fill:#555} .ml{font-size:12px;fill:#222}
+    </style>
+  </defs>
+  <!-- participants -->
+  <g text-anchor="middle">
+    <rect class="p" x="11" y="12" width="128" height="44" rx="6" fill="#fff" stroke="#666"/><text class="h" x="75" y="31">Producer</text><text class="hs" x="75" y="47">producer.py</text>
+    <rect class="p" x="151" y="12" width="128" height="44" rx="6" fill="#e3eefb" stroke="#2d6cb5"/><text class="h" x="215" y="31">Kafka</text><text class="hs" x="215" y="47">comments.raw</text>
+    <rect class="p" x="291" y="12" width="128" height="44" rx="6" fill="#fdf0e2" stroke="#c2661a"/><text class="h" x="355" y="31">Spark Streaming</text><text class="hs" x="355" y="47">+ MLlib model</text>
+    <rect class="p" x="431" y="12" width="128" height="44" rx="6" fill="#e3eefb" stroke="#2d6cb5"/><text class="h" x="495" y="31">Kafka</text><text class="hs" x="495" y="47">comments.moderation</text>
+    <rect class="p" x="571" y="12" width="128" height="44" rx="6" fill="#eee8fb" stroke="#6b4fc4"/><text class="h" x="635" y="31">Live stream page</text><text class="hs" x="635" y="47">FastAPI + browser</text>
+    <rect class="p" x="711" y="12" width="128" height="44" rx="6" fill="#e6f4ea" stroke="#2f8a4c"/><text class="h" x="775" y="31">PostgreSQL</text><text class="hs" x="775" y="47">predictions</text>
+    <rect class="p" x="851" y="12" width="128" height="44" rx="6" fill="#e6f4ea" stroke="#2f8a4c"/><text class="h" x="915" y="31">Streamlit</text><text class="hs" x="915" y="47">dashboard</text>
+  </g>
+  <path class="lf" d="M75,56 V462 M215,56 V462 M355,56 V462 M495,56 V462 M635,56 V462 M775,56 V462 M915,56 V462"/>
+  <rect x="348" y="168" width="14" height="150" fill="#fdf0e2" stroke="#c2661a"/>
+
+  <g text-anchor="middle">
+    <path class="q" d="M75,95 H215"/><text class="ml" x="145" y="88">1. JSON comment</text>
+    <path class="q" d="M215,130 H635"/><text class="ml" x="425" y="123">2. delivered at once → shown in the chat as pending (…)</text>
+    <path class="q" d="M215,168 H348"/><text class="ml" x="282" y="161">3. readStream (1 s batch)</text>
+    <rect x="372" y="183" width="236" height="46" rx="5" fill="#fff" stroke="#c2661a"/>
+    <text class="ml" x="490" y="202">4. clean → word + char TF-IDF</text><text class="ml" x="490" y="219">→ logistic regression → probability</text>
+    <path class="q" d="M362,262 H775"/><text class="ml" x="568" y="255">5. append prediction row (JDBC)</text>
+    <path class="q" d="M362,296 H495"/><text class="ml" x="430" y="289">6. decision</text>
+    <path class="q" d="M495,326 H635"/><text class="ml" x="565" y="319">7. toxic → removed · clean → ✓</text>
+    <path class="q" d="M915,370 H775"/><text class="ml" x="845" y="363">8. SQL query, every 5 s</text>
+    <path class="q qd" d="M775,400 H915"/><text class="ml" x="845" y="393">charts refresh</text>
+    <path class="q qd" d="M635,450 H215"/><text class="ml" x="425" y="443">viewer message: POST /api/comments → comments.raw, then steps 3–7</text>
+  </g>
+</svg>
+<figcaption><b>Figure 3.</b> Sequence of events for one comment. Step 2 takes about 0.05 s; steps 3–7 complete in a median of 1.2–1.5 s (Kafka → stored prediction), so a toxic message is removed from the chat within 1.5–3 s.</figcaption>
+</figure>
+
+<!-- ============================================================ 6 -->
+<h2>6. Timing Chart</h2>
+<figure>
+  <img src="images/report/gantt_en.png" style="width:84%">
+  <figcaption><b>Figure 4.</b> Work schedule by semester week (W3–W14); dashed lines mark the midterm and quiz weeks.</figcaption>
+</figure>
+
+<!-- ============================================================ 7 -->
+<h2>7. Findings</h2>
+<h3>7.1 Hold-out test results</h3>
+<div class="two">
+<div>
+<table>
+  <tr><th>Model / threshold</th><th class="n">Accuracy</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">F1</th></tr>
+  <tr><td>Baseline: always “clean”</td><td class="n">0.898</td><td class="n">0.000</td><td class="n">0.000</td><td class="n">0.000</td></tr>
+  <tr><td>Final model, threshold 0.50</td><td class="n">0.962</td><td class="n">0.910</td><td class="n">0.699</td><td class="n">0.790</td></tr>
+  <tr class="best"><td>Final model, threshold 0.28</td><td class="n">0.961</td><td class="n">0.821</td><td class="n">0.784</td><td class="n">0.802</td></tr>
+</table>
+<p class="caption"><b>Table 6.</b> Test set metrics (23,936 comments, 2,434 toxic). ROC-AUC = 0.978, PR-AUC = 0.895.</p>
+</div>
+<div>
+<table>
+  <tr><th></th><th class="n">Predicted clean</th><th class="n">Predicted toxic</th></tr>
+  <tr><td><b>Actual clean</b></td><td class="n">21,085</td><td class="n">417</td></tr>
+  <tr><td><b>Actual toxic</b></td><td class="n">527</td><td class="n">1,907</td></tr>
+</table>
+<p class="caption"><b>Table 7.</b> Confusion matrix at threshold 0.28.</p>
+<table>
+  <tr><th>Sub-type</th><th class="n">n</th><th class="n">Recall</th><th>Sub-type</th><th class="n">n</th><th class="n">Recall</th></tr>
+  <tr><td>severe_toxic</td><td class="n">229</td><td class="n">99.1%</td><td>identity_hate</td><td class="n">218</td><td class="n">90.8%</td></tr>
+  <tr><td>obscene</td><td class="n">1,273</td><td class="n">94.0%</td><td>threat</td><td class="n">76</td><td class="n">86.8%</td></tr>
+  <tr><td>insult</td><td class="n">1,208</td><td class="n">92.3%</td><td>toxic</td><td class="n">2,285</td><td class="n">79.8%</td></tr>
+</table>
+<p class="caption"><b>Table 8.</b> Recall per original label in the test set.</p>
+</div>
+</div>
+<p>Because 89.8% of the comments are clean, the trivial baseline already reaches 0.898 accuracy while detecting no toxic
+comment, which confirms that F1 and PR-AUC are the appropriate metrics. Lowering the threshold from 0.50 to the tuned 0.28
+trades a small amount of precision for considerably higher recall. Severe and explicit toxicity is detected almost
+completely; the general <code>toxic</code> label, which also covers milder rudeness, is the hardest category. Test results
+closely match the validation results (PR-AUC 0.895 vs. 0.885), indicating that the model does not overfit the
+training data. Batch scoring throughput on the test set is about 1,500 comments per second.</p>
+<figure>
+  <img src="images/report/roc_pr_en.png" style="width:96%">
+  <figcaption><b>Figure 5.</b> ROC and precision–recall curves on the test set; the orange point marks the operating threshold.</figcaption>
+</figure>
+
+<h3>7.2 Real-time behaviour</h3>
+<table style="width:70%">
+  <tr><th>Measurement (producer at 3 comments/s)</th><th class="n">Value</th></tr>
+  <tr><td>Median latency, Kafka ingestion → stored prediction</td><td class="n">1.2–1.5 s</td></tr>
+  <tr><td>Time until a toxic message is removed from the chat</td><td class="n">1.5–3 s</td></tr>
+  <tr><td>Micro-batch duration</td><td class="n">1–4 s</td></tr>
+  <tr><td>Live F1 against the true labels carried by the producer</td><td class="n">0.78–0.80</td></tr>
+</table>
+<p class="caption"><b>Table 9.</b> Measurements from the running system.</p>
+<figure>
+  <img class="shot" src="images/live_ui.png" style="width:94%">
+  <figcaption><b>Figure 6.</b> Live stream page (user interface in Turkish). A viewer’s clean message receives a check mark, while a toxic one is removed by the model within 3 s; the moderation panel summarises message count, removals and average removal time.</figcaption>
+</figure>
+<div class="two">
+  <figure>
+    <img class="shot" src="images/dashboard.png">
+    <figcaption><b>Figure 7.</b> Streamlit dashboard: throughput, toxic share, latency, time series, live accuracy and recently flagged comments.</figcaption>
+  </figure>
+  <figure>
+    <img class="shot" src="images/spark_ui_statistics.png">
+    <figcaption><b>Figure 8.</b> Spark UI streaming statistics: input rate, process rate, input rows and batch duration. The spike is a backlog after the producer was paused and resumed, which the job absorbed immediately.</figcaption>
+  </figure>
+</div>
+
+<h3>7.3 Lessons learned</h3>
+<ul>
+  <li><b>Default settings matter.</b> Spark's logistic regression standardises every feature by default. On sparse TF-IDF
+    data this weakens the penalty on rare n-grams and cancels the IDF weighting; disabling it improved PR-AUC more than
+    any change of features.</li>
+  <li><b>More pre-processing is not always better.</b> Removing stop words would delete useful signal, and word bigrams
+    added 50,000 features without improving results once character 4-grams were present.</li>
+  <li><b>Threshold tuning instead of class weights.</b> For the imbalanced target, tuning the decision threshold on
+    validation data performed better than class weighting and keeps the predicted probabilities calibrated, which makes
+    the probability shown in the interface meaningful.</li>
+  <li><b>Bias.</b> Identity terms (for example “gay”) are among the words with the largest positive weights because they
+    often co-occur with insults in the training data; a production system would need explicit bias mitigation.</li>
+  <li><b>Accuracy versus latency.</b> Character n-grams increased accuracy but also the micro-batch duration; the current
+    configuration is sufficient for a few messages per second, while higher rates would require more Spark cores.</li>
+</ul>
+
+<h2>8. Conclusion and Limitations</h2>
+<p>The project demonstrates a complete streaming analytics workflow: data analysis and model training in Spark, a
+fault-tolerant Kafka cluster without ZooKeeper, live inference with Spark Structured Streaming, persistent results in
+PostgreSQL and two live front ends, all reproducible with Docker Compose. The model is trained on English Wikipedia
+comments and therefore cannot evaluate messages in other languages such as Turkish; its labels reflect the judgements
+of the original annotators, including their noise and biases. The live stream is simulated by replaying a held-out part
+of the dataset.</p>
+
+<h2>References</h2>
+<p style="font-size:9pt; text-align:left">
+[1] Jigsaw / Conversation AI, “Toxic Comment Classification Challenge,” Kaggle, 2018. https://www.kaggle.com/c/jigsaw-toxic-comment-classification-challenge<br>
+[2] Apache Kafka documentation, KRaft mode. https://kafka.apache.org/documentation/<br>
+[3] Apache Spark documentation, Structured Streaming Programming Guide and MLlib Guide. https://spark.apache.org/docs/latest/</p>
+
+</body>
+</html>

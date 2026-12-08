@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AkışTV · VeriAnalitiği canlı yayında</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- Üst çubuk: logo, gezinme, arama (görsel amaçlı) -->
+  <header class="topbar">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>AkışTV</div>
+    <nav class="nav">
+      <a class="active">Keşfet</a><a>Takip edilenler</a><a>Kategoriler</a>
+    </nav>
+    <label class="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input placeholder="Kanal, kategori ara" aria-label="Ara">
+    </label>
+    <div class="top-actions">
+      <button class="ghost">Giriş yap</button>
+      <button class="primary">Kaydol</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <!-- Sol: önerilen kanallar (görsel amaçlı) -->
+    <aside class="sidebar">
+      <div class="side-title">Önerilen kanallar</div>
+      <ul id="channels" class="channels"></ul>
+    </aside>
+
+    <!-- Orta: oynatıcı + kanal bilgisi -->
+    <main class="stage">
+      <div class="player">
+        <canvas id="scene"></canvas>
+        <video id="video" muted loop autoplay playsinline hidden></video>
+        <div class="overlay-top">
+          <span class="live-badge">CANLI</span>
+          <span class="pill"><span class="dot"></span><span id="viewers">0</span> izleyici</span>
+        </div>
+        <div class="controls" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z" class="fill"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z" class="fill"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>
+          <span class="spacer"></span>
+          <span class="quality">1080p</span>
+          <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        </div>
+      </div>
+
+      <section class="channel">
+        <div class="avatar big live-ring" style="--c:#7c6cf0">VA</div>
+        <div class="channel-main">
+          <div class="channel-name">VeriAnalitiği <span class="verified" title="Doğrulanmış kanal">✓</span></div>
+          <h1>Kafka + Spark ile canlı sohbet moderasyonu · Dönem Projesi</h1>
+          <div class="meta">
+            <a class="category">Bilim &amp; Teknoloji</a>
+            <span class="tag">Kafka</span><span class="tag">Spark</span><span class="tag">MLlib</span><span class="tag">Türkçe</span>
+          </div>
+        </div>
+        <div class="channel-side">
+          <div class="actions">
+            <button id="follow" class="primary">♡ Takip et</button>
+            <button class="ghost">★ Abone ol</button>
+          </div>
+          <div class="live-meta">
+            <span class="viewers-red"><span class="dot"></span><span id="viewers2">0</span></span>
+            <span id="uptime" title="Yayın süresi">00:00:00</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="about">
+        <h2>Moderasyon paneli</h2>
+        <div class="stats">
+          <div><b id="st-total">0</b><span>sohbet mesajı</span></div>
+          <div><b id="st-removed">0</b><span>kaldırılan</span></div>
+          <div><b id="st-rate">–</b><span>kaldırma oranı</span></div>
+          <div><b id="st-delay">–</b><span>ort. kaldırma süresi</span></div>
+          <div><b id="st-status" class="status">bağlanıyor…</b><span>sistem bağlantısı</span></div>
+        </div>
+        <div class="flow" aria-label="Mesajın yolu">
+          <span>Sohbet mesajı</span><i>→</i><span>Kafka<br><small>comments.raw</small></span><i>→</i>
+          <span>Spark Streaming<br><small>MLlib modeli</small></span><i>→</i>
+          <span>Kafka<br><small>comments.moderation</small></span><i>→</i><span>Toksikse silinir</span>
+        </div>
+      </section>
+    </main>
+
+    <!-- Sağ: sohbet -->
+    <aside class="chat">
+      <div class="chat-head">
+        <span>Yayın sohbeti</span>
+        <span class="chat-mode" title="Spark MLlib ile otomatik moderasyon">🛡️ Oto-mod açık</span>
+      </div>
+      <div class="pinned">
+        <span class="pin">📌</span>
+        <div><b>ModBot</b> Toksik mesajlar Spark MLlib modeli tarafından birkaç saniye içinde otomatik kaldırılır.
+          Model İngilizce eğitildi.</div>
+      </div>
+      <ol id="messages" class="messages"></ol>
+      <form id="composer" class="composer" autocomplete="off">
+        <div class="row">
+          <input id="text" maxlength="500" placeholder="Mesaj gönder" aria-label="Mesaj">
+          <button type="submit" class="primary">Sohbet</button>
+        </div>
+        <div class="row small">
+          <label class="nick">Ad <input id="author" maxlength="24" value="Misafir" aria-label="Takma ad"></label>
+          <span id="hint" class="hint">Mesajın da aynı modelden geçer.</span>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

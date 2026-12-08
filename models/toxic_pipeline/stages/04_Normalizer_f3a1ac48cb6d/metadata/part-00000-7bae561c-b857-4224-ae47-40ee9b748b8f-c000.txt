@@ -1,0 +1,1 @@
+{"class":"org.apache.spark.ml.feature.Normalizer","timestamp":1796709090818,"sparkVersion":"4.3.0","uid":"Normalizer_f3a1ac48cb6d","paramMap":{"inputCol":"word_tfidf","outputCol":"word_vec","p":2.0},"defaultParamMap":{"outputCol":"Normalizer_f3a1ac48cb6d__output","p":2.0}}

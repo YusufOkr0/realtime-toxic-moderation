@@ -1,0 +1,1 @@
+{"class":"org.apache.spark.ml.feature.SQLTransformer","timestamp":1796709091930,"sparkVersion":"4.3.0","uid":"SQLTransformer_dd86b5c41ef7","paramMap":{"statement":"SELECT *, substring(clean_text, 1, 800) AS char_text FROM __THIS__"},"defaultParamMap":{}}

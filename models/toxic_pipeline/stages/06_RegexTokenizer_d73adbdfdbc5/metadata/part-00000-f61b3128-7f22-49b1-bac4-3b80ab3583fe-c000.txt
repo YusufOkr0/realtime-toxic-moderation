@@ -1,0 +1,1 @@
+{"class":"org.apache.spark.ml.feature.RegexTokenizer","timestamp":1796709092912,"sparkVersion":"4.3.0","uid":"RegexTokenizer_d73adbdfdbc5","paramMap":{"gaps":false,"inputCol":"char_text","outputCol":"chars","pattern":"."},"defaultParamMap":{"gaps":true,"minTokenLength":1,"outputCol":"RegexTokenizer_d73adbdfdbc5__output","pattern":"\\s+","toLowercase":true}}

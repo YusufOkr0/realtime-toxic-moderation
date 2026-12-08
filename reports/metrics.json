@@ -1,0 +1,70 @@
+{
+  "test_rows": 23936,
+  "test_positive": 2434,
+  "roc_auc": 0.978,
+  "pr_auc": 0.8946,
+  "threshold": 0.28,
+  "at_threshold": {
+    "accuracy": 0.9606,
+    "precision": 0.8206,
+    "recall": 0.7835,
+    "f1": 0.8016,
+    "confusion": {
+      "tp": 1907,
+      "fp": 417,
+      "fn": 527,
+      "tn": 21085
+    }
+  },
+  "at_0_5": {
+    "accuracy": 0.9623,
+    "precision": 0.9096,
+    "recall": 0.6988,
+    "f1": 0.7904,
+    "confusion": {
+      "tp": 1701,
+      "fp": 169,
+      "fn": 733,
+      "tn": 21333
+    }
+  },
+  "baseline_all_clean": {
+    "accuracy": 0.8983,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "confusion": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 2434,
+      "tn": 21502
+    }
+  },
+  "subtype_recall": {
+    "toxic": {
+      "n": 2285,
+      "recall": 0.7978
+    },
+    "severe_toxic": {
+      "n": 229,
+      "recall": 0.9913
+    },
+    "obscene": {
+      "n": 1273,
+      "recall": 0.9395
+    },
+    "threat": {
+      "n": 76,
+      "recall": 0.8684
+    },
+    "insult": {
+      "n": 1208,
+      "recall": 0.923
+    },
+    "identity_hate": {
+      "n": 218,
+      "recall": 0.9083
+    }
+  },
+  "inference_rows_per_sec": 1492
+}

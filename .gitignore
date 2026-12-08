@@ -1,0 +1,13 @@
+# Kaggle verisi yeniden dağıtılamaz: data/raw/train.csv'yi herkes kendisi indirir.
+data/
+
+# Python
+__pycache__/
+*.pyc
+
+# Yerel ayarlar
+.env
+.idea/
+
+# Canlı yayın arayüzü için isteğe bağlı video
+live-ui/media/*.mp4
