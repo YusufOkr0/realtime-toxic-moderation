@@ -60,17 +60,11 @@ yeni bir algoritmadan değil, Spark LogisticRegression'ın varsayılan `standard
 
 ## Nasıl çalışır
 
-```mermaid
-flowchart LR
-    P["Producer<br/>JSON, RATE mesaj/sn"] --> R{{"Kafka<br/>comments.raw"}}
-    R --> S["Spark Structured Streaming<br/>PipelineModel.transform"]
-    S --> D[("PostgreSQL<br/>predictions")]
-    D --> ST["Streamlit<br/>:8501"]
-    S --> M{{"Kafka<br/>comments.moderation"}}
-    R --> U["Canlı yayın sayfası<br/>FastAPI + WebSocket :8080"]
-    M --> U
-    U -. "izleyici mesajı" .-> R
-```
+Sistem iki parçadan oluşur: üstte çevrimdışı model eğitimi, altta canlı akış.
+
+<p align="center">
+<img src="docs/images/architecture.png" width="900" alt="Sistem mimarisi: Kaggle verisi Spark ile bölünür ve MLlib Pipeline eğitilir; canlı akışta producer Kafka'ya yazar, Spark modeli uygular, sonuçlar PostgreSQL, Streamlit ve canlı yayın sayfasına gider">
+</p>
 
 - **Kafka 4.3, KRaft modu:** ZooKeeper yok; 3 düğümün her biri hem broker hem controller. Topic'ler 3 partition ve
   replication factor 2, yani bir düğüm düşse de sistem çalışır.
@@ -79,31 +73,16 @@ flowchart LR
 - **Model çevrimdışı eğitilir:** Kaggle verisi Spark ile %70 eğitim / %15 test / %15 canlı akış olarak bölünür;
   akış parçası producer tarafından Kafka'ya satır satır gönderilir.
 
-<details>
-<summary><b>Bir yorumun yolculuğu (sequence diyagramı)</b></summary>
-<br>
+### Bir yorumun yolculuğu
 
-```mermaid
-sequenceDiagram
-    participant P as Producer
-    participant R as Kafka raw
-    participant S as Spark (MLlib)
-    participant M as Kafka moderation
-    participant U as Canlı yayın
-    participant D as PostgreSQL
-    P->>R: JSON yorum (key = comment_id)
-    R-->>U: sohbette görünür ( … )
-    R->>S: readStream, 1 sn'lik batch
-    S->>S: temizlik → TF-IDF → LogisticRegression
-    S->>D: tahmin satırı
-    S->>M: {prediction, probability}
-    M-->>U: toksik → silinir, temiz → ✓
-```
+Producer'dan sohbetteki silme işlemine kadar her adım ve süresi:
 
-Daha ayrıntılı, el çizimi görünümlü diyagramlar: [docs/architecture.excalidraw](docs/architecture.excalidraw),
-[docs/flow.excalidraw](docs/flow.excalidraw) ([excalidraw.com](https://excalidraw.com) ile açılır).
+<p align="center">
+<img src="docs/images/flow.png" width="900" alt="Bir yorumun uçtan uca akışı: Kafka'ya yazılır, sohbette görünür, Spark'ta sınıflandırılır, PostgreSQL'e ve moderasyon topic'ine yazılır, toksikse sohbetten silinir">
+</p>
 
-</details>
+Diyagramların kaynakları [docs/architecture.excalidraw](docs/architecture.excalidraw) ve
+[docs/flow.excalidraw](docs/flow.excalidraw); [excalidraw.com](https://excalidraw.com) ile açılıp düzenlenebilir.
 
 ## Bileşenler
 
