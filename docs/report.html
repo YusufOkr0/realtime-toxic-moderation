@@ -37,6 +37,7 @@
   .two > * { min-width: 0; }
   .two figure img { max-height: 78mm; width: auto; }
   .avoid { break-inside: avoid; }
+  pre.console { font: 7.4pt/1.3 Consolas, monospace; background: #f4f5f7; border: 0.8px solid #c9ced6; padding: 6px 8px; margin: 6px 0 2px; white-space: pre; overflow: hidden; break-inside: avoid; text-align: left; }
   .page-break { break-before: page; }
 
   /* ----------------------------------------------------------- cover */
@@ -373,6 +374,32 @@ training data. Batch scoring throughput on the test set is about 1,500 comments 
   <tr><td>Live F1 against the true labels carried by the producer</td><td class="n">0.78–0.80</td></tr>
 </table>
 <p class="caption"><b>Table 9.</b> Measurements from the running system.</p>
+<p>Each micro-batch is written to PostgreSQL and Kafka, and a summary with sample predictions is printed by the
+streaming job. Listing 1 shows two consecutive outputs; the third row of batch 120 is a false positive caused by
+informal spelling (“u”, “wud”, “pleaze”) close to the decision threshold.</p>
+<pre class="console">--- Batch 102: 5 yorum, 2 toksik ---
++------------------------------------------------------------+-----------+----------+----------+
+|comment                                                     |probability|prediction|true_label|
++------------------------------------------------------------+-----------+----------+----------+
+|You f*****g b***h shut the f**k up you a** hole all u wiki a|1.0        |1         |1         |
+|I've self reverted pending a translation of the Polish passa|0.003      |0         |0         |
+|Do you know? I just found out one of wikipedia's users are g|0.377      |1         |1         |
+|Well if the original post had a ring of a joke to it...It mu|0.006      |0         |0         |
+|Sorry to hear this -) I think, however, there are hundreds o|0.002      |0         |0         |
++------------------------------------------------------------+-----------+----------+----------+
+
+--- Batch 120: 5 yorum, 1 toksik ---
++------------------------------------------------------------+-----------+----------+----------+
+|comment                                                     |probability|prediction|true_label|
++------------------------------------------------------------+-----------+----------+----------+
+|" You have not engaged in consensus building, you have been |0.002      |0         |0         |
+|" (e/c) Help:Table is the page you are looking for. ) — (Tal|0.001      |0         |0         |
+|Erm... Aren't u Mark ?? i can see dat. wud u pleaze stop mes|0.288      |1         |0         |
+|Article duplicated This Cricketers article already exists he|0.037      |0         |0         |
+|I have archived the proper page. (T/C//WP:CHICAGO/WP:FOUR)  |0.003      |0         |0         |
++------------------------------------------------------------+-----------+----------+----------+</pre>
+<p class="caption"><b>Listing 1.</b> Console output of the streaming job for two micro-batches (“yorum” = comments,
+“toksik” = toxic; comment text truncated to 60 characters, profanity masked for this document).</p>
 <figure>
   <img class="shot" src="images/live_ui.png" style="width:94%">
   <figcaption><b>Figure 6.</b> Live stream page (user interface in Turkish). A viewer’s clean message receives a check mark, while a toxic one is removed by the model within 3 s; the moderation panel summarises message count, removals and average removal time.</figcaption>
