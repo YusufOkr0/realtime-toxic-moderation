@@ -1,292 +1,230 @@
-# Canlı Toksik Yorum Moderasyonu
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/banner-light.png">
+  <img src="docs/images/banner-dark.png" alt="Canlı Toksik Yorum Moderasyonu: Kafka, Spark Structured Streaming ve Spark MLlib ile canlı sohbette toksik mesajları silen sistem">
+</picture>
 
-Kafka, Spark Structured Streaming ve Spark MLlib ile gerçek zamanlı yorum moderasyonu.
-Platforma düşen her yorum Kafka'dan akar, Spark'ta eğitilmiş bir MLlib modeliyle **toksik / temiz** diye
-sınıflandırılır, sonuç PostgreSQL'e yazılır ve iki canlı ekranda izlenir: bir analiz paneli ve toksik
-mesajları sohbetten anında silen bir canlı yayın sayfası.
+<div align="center">
 
-![Canlı yayın arayüzü: toksik mesaj 1,5 saniyede sohbetten kaldırıldı](docs/images/live_ui.png)
+[![Kafka 4.3 KRaft](https://img.shields.io/badge/Kafka-4.3%20KRaft-231F20?style=for-the-badge&logo=apachekafka&logoColor=white)](#nasıl-çalışır)
+[![Spark 4.3](https://img.shields.io/badge/Spark-4.3%20MLlib-E25A1C?style=for-the-badge&logo=apachespark&logoColor=white)](#model-ne-kadar-iyi)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white)](#hızlı-başlangıç)
+[![ROC-AUC 0.978](https://img.shields.io/badge/ROC--AUC-0.978-4FC9A8?style=for-the-badge)](#model-ne-kadar-iyi)
 
-📄 Proje raporu (İngilizce, PDF): [docs/Project_Documentation.pdf](docs/Project_Documentation.pdf)
+**Kafka, Spark Structured Streaming ve Spark MLlib ile uçtan uca gerçek zamanlı yorum moderasyonu.**<br>
+Sohbete düşen her yorum Kafka'dan akar, Spark'ta eğitilmiş bir modelle toksik / temiz diye sınıflandırılır<br>
+ve toksik olan yaklaşık 1,5 saniye içinde sohbetten silinir. Hepsi tek komutla, Docker Compose ile.
 
-## İçindekiler
+[**Proje raporu (PDF, İngilizce)**](docs/Project_Documentation.pdf) &nbsp;·&nbsp; [Hızlı başlangıç](#hızlı-başlangıç) &nbsp;·&nbsp; [Nasıl çalışır](#nasıl-çalışır) &nbsp;·&nbsp; [Sonuçlar](#model-ne-kadar-iyi) &nbsp;·&nbsp; [SSS](#sss)
 
-1. [Özet](#1-özet)
-2. [Kullanılan teknolojiler](#2-kullanılan-teknolojiler)
-3. [Veri seti](#3-veri-seti)
-4. [Veri analizi yöntemleri](#4-veri-analizi-yöntemleri)
-5. [Genel akış şeması](#5-genel-akış-şeması)
-6. [Bulgular](#6-bulgular)
-7. [Zaman çizelgesi](#7-zaman-çizelgesi)
-8. [Çalıştırma](#8-çalıştırma)
-9. [Klasör yapısı](#9-klasör-yapısı)
+</div>
 
-## 1. Özet
+<br>
 
-**Senaryo:** Bir yayın platformunun sohbetine saniyede birkaç yorum düşüyor; hakaret, küfür ve tehdit içerenler
-insan moderatöre gerek kalmadan, yayın sürerken kaldırılmalı.
-**Cevaplanan soru:** Gelen bir yorum toksik mi, ve bu karar canlı akışta kaç saniyede verilebilir?
-**Ana sonuç:** Jigsaw veri setiyle Spark MLlib'de eğitilen kelime + harf 4-gram TF-IDF ve Logistic Regression
-modeli, eğitimde hiç görülmemiş test kümesinde **ROC-AUC 0,978, PR-AUC 0,895, F1 0,80** aldı. Canlı akışta
-yorumun Kafka'ya girişinden tahminin veritabanına yazılmasına kadar geçen **ortanca süre 1,2–1,5 saniye**;
-toksik mesaj sohbetten 1,5–3 saniye içinde siliniyor. Modeli iyileştirirken en büyük kazanç yeni bir algoritmadan
-değil, Spark LogisticRegression'ın varsayılan `standardization` ayarını kapatmaktan geldi (PR-AUC 0,64 → 0,75).
+## Bir bakışta
 
-## 2. Kullanılan teknolojiler
+Canlı yayın sayfasında sohbet akar. Her mesaj önce "kontrol ediliyor" (…) olarak görünür; Spark'ın kararı
+gelince temiz mesaja ✓ konur, toksik mesaj kısa bir titremeyle sohbetten kaldırılır. Alttaki kutudan yazılan
+izleyici mesajı da aynı yoldan geçer.
 
-| Katman | Teknoloji | Sürüm | Görevi |
-|---|---|---|---|
-| Mesaj kuyruğu | Apache Kafka (KRaft modu, ZooKeeper yok) | 4.3.2 | 3 düğümlü küme; `comments.raw` ve `comments.moderation` topic'leri |
-| Akış işleme | Spark Structured Streaming (PySpark) | 4.3.0 | Kafka'dan okur, modeli uygular, sonuçları yazar |
-| Makine öğrenmesi | Spark MLlib `Pipeline` | 4.3.0 | Temizlik + TF-IDF + Logistic Regression tek modelde |
-| Sonuç deposu | PostgreSQL | 17 | `predictions` tablosu |
-| Analiz paneli | Streamlit | 1.68 | 5 sn'de bir yenilenen canlı panel |
-| Canlı yayın demosu | FastAPI + WebSocket | 0.165 | Sohbet akışı, toksik mesajı silme, izleyici mesajı gönderme |
-| Producer | Python + confluent-kafka | 3.12 / 2.x | Akış verisini ayarlanabilir hızda JSON olarak gönderir |
-| Çalıştırma | Docker Compose | – | Tüm servisler tek komutla, yerel makinede |
+<p align="center">
+<img src="docs/images/live_ui.png" width="860" alt="AkışTV canlı yayın sayfası: izleyicinin temiz mesajı onaylandı, toksik mesajı 3 saniye içinde kaldırıldı">
+</p>
 
-Spark işleri (EDA, veri bölme, eğitim, akış) tek bir Docker imajında çalışır:
-`apache/spark:4.3.0-scala2.13-java21-python3-ubuntu`. Kafka ve PostgreSQL bağlayıcıları imaj oluşturulurken indirilir.
-Sistem 16 GB RAM'li bir dizüstü bilgisayarda çalıştırıldı.
+## Canlı analiz paneli
 
-## 3. Veri seti
+Streamlit paneli 5 saniyede bir PostgreSQL'den okur: yorum hızı, toksik oranı, Kafka → tahmin gecikmesi,
+zaman serisi ve producer'ın taşıdığı gerçek etiketle **canlı doğruluk** (F1, precision, recall).
 
-| | |
-|---|---|
-| Kaynak | Kaggle — [Jigsaw Toxic Comment Classification Challenge](https://www.kaggle.com/c/jigsaw-toxic-comment-classification-challenge/data), `train.csv` |
-| İçerik | Wikipedia tartışma sayfası yorumları (İngilizce), insanlar tarafından etiketlenmiş |
-| Boyut | 159.571 yorum, yaklaşık 68 MB |
-| Sütunlar | `id`, `comment_text` ve 6 etiket: `toxic`, `severe_toxic`, `obscene`, `threat`, `insult`, `identity_hate` (0/1) |
-| Hedef değişken | `is_toxic` = 6 etiketten herhangi biri 1 ise 1 (pozitif oran **%10,17**) |
+<p align="center">
+<img src="docs/images/dashboard.png" width="760" alt="Streamlit paneli: yorum/dakika, toksik oranı, ortanca gecikme, zaman serisi, canlı F1 ve son işaretlenen yorumlar">
+</p>
 
-**Bölme** (sınıf oranı korunarak, `training/split_data.py`):
+## Model ne kadar iyi?
 
-| Parça | Kullanım | Yorum |
-|---|---|---|
-| train (%70) | Model eğitimi; içinden %15'i parametre ve eşik seçimi için doğrulama | 111.699 |
-| test (%15) | Hold-out değerlendirme, yalnızca en sonda bir kez | 23.936 |
-| stream (%15) | Kafka ile canlı akış simülasyonu | 23.936 |
+Model, eğitimde hiç görülmemiş **23.936 yorumluk test kümesinde** ölçüldü.
 
-**Veri kalitesi bulguları** (ayrıntı: [reports/eda.md](reports/eda.md)):
+| ROC-AUC | PR-AUC | F1 (toksik) | Precision | Recall | Accuracy |
+| :-: | :-: | :-: | :-: | :-: | :-: |
+| **0,978** | **0,895** | **0,802** | 0,821 | 0,784 | 0,961 |
 
-- Eksik değer, boş yorum, tekrar eden id veya metin yok.
-- Veri dengesiz: her 10 yorumdan yaklaşık 1'i toksik. Bu yüzden accuracy yanıltıcı; F1 ve PR-AUC esas alındı.
-- 931 yorumda `toxic = 0` ama başka bir etiket 1. Hedef yalnızca `toxic` olsaydı bunlar temiz sayılırdı.
-- Yorumlar çok satırlı (CSV çok satırlı alanlarla okunmalı), URL ve IP adresi içeriyor (IP, Wikipedia'da anonim kullanıcı imzası).
-- Uzunluk çok değişken: ortanca 37 kelime, en uzun %1'i 3.000+ karakter (çoğu aynı kelimenin tekrarı).
-- Tamamı büyük harf yazılmış yorumlar toksiklerde %8,7, temizlerde %0,5. En ayırt edici tek işaret bu.
+2.434 toksik yorumun 1.907'si yakalandı; 21.502 temiz yorumdan 417'si yanlışlıkla işaretlendi.
+Her yoruma "temiz" diyen bir model de %89,8 accuracy alırdı; bu yüzden asıl ölçüt F1 ve PR-AUC.
 
-| | |
-|---|---|
-| ![Etiket yaygınlığı](reports/figures/label_prevalence.png) | ![Metin özellikleri](reports/figures/text_features.png) |
+<p align="center">
+<img src="docs/images/report/roc_pr_en.png" width="760" alt="Test kümesinde ROC eğrisi (AUC 0,978) ve precision-recall eğrisi (AUC 0,895)">
+</p>
 
-## 4. Veri analizi yöntemleri
+İlk model PR-AUC 0,64'teydi. Pipeline'ın her adımı tek tek denenerek (ablasyon) 0,885'e çıkarıldı. En büyük kazanç
+yeni bir algoritmadan değil, Spark LogisticRegression'ın varsayılan `standardization` ayarını kapatmaktan geldi.
 
-### Ön işleme ve özellikler
+<details>
+<summary><b>Ablasyon tablosu ve pipeline ayrıntıları</b></summary>
+<br>
 
-Temizlik dahil bütün adımlar **tek bir Spark MLlib `Pipeline`** içinde. Kaydedilen model eğitimde ve canlı akışta
-ham `comment_text`'e birebir aynı işlemi uygular ([training/pipeline.py](training/pipeline.py)).
-
-| # | Aşama | Ne yapar |
-|---|---|---|
-| 1 | `SQLTransformer` | Küçük harf, satır sonu → boşluk, URL → `urltoken`, IP → `iptoken`; `caps_ratio` = büyük harf oranı (5 harften kısa yorumlarda 0) |
-| 2 | `RegexTokenizer` | Kelimelere ayırır. Stop-word **çıkarılmaz**: "you" hakaretlerde anlam taşır |
-| 3 | `CountVectorizer` (binary) + `IDF` + `Normalizer` | Kelime TF-IDF'i (50.000 kelime, en az 3 yorumda geçen), uzunluğa göre L2 ölçekleme |
-| 4 | `RegexTokenizer` + `NGram(4)` + `HashingTF` + `IDF` + `Normalizer` | İlk 800 karakterin harf 4-gram'ları (65.536 boyut): "idiot / idiotic", "fuuuck" gibi türevler |
-| 5 | `VectorAssembler` | Kelime vektörü + harf vektörü + `caps_ratio` → 103.929 özellik |
-| 6 | `LogisticRegression` | `standardization=False`, L2 düzenlileştirme, sınıf ağırlığı yok |
-
-### Algoritma ve değerlendirme
-
-- **Model:** Logistic Regression. Hızlı (toplu tahminde saniyede ~1.500 yorum), canlı akışa uygun ve katsayıları okunabiliyor.
-- **Parametre seçimi:** `regParam` doğrulama kümesinde PR-AUC'ye göre seçildi (3·10⁻⁶).
-- **Karar eşiği:** doğrulama kümesinde F1'i en yüksek yapan eşik (0,28) modele kaydedildi.
-- **Değerlendirme:** test kümesinde Accuracy, Precision, Recall, F1, ROC-AUC, PR-AUC; ayrıca "her yoruma temiz de" taban çizgisiyle karşılaştırma.
-- **Ablasyon:** her pipeline adımı tek tek eklenip çıkarılarak katkısı doğrulama kümesinde ölçüldü ([reports/ablation.md](reports/ablation.md)):
-
-| Adım | Doğrulama PR-AUC | F1 | Karar |
-|---|---|---|---|
-| İlk model (kelime + bigram TF-IDF, varsayılan ayarlar, sınıf ağırlıklı) | 0,637 | 0,63 | başlangıç |
+| Adım (birikimli) | Doğr. PR-AUC | F1 | Karar |
+| --- | --: | --: | --- |
+| İlk model: kelime + bigram TF-IDF, varsayılan ayarlar, sınıf ağırlıklı | 0,637 | 0,63 | başlangıç |
 | `standardization=False` | 0,747 | 0,71 | tutuldu |
 | Temizlik düzeltmesi + L2 Normalizer + bigram yok | 0,836 | 0,76 | tutuldu |
-| Sınıf ağırlığı yok | 0,872 | 0,79 | tutuldu |
-| Binary TF (kelime var / yok) | 0,872 | 0,79 | tutuldu (nötr) |
-| + harf 4-gram | **0,885** | **0,80** | tutuldu |
-| + kelime bigram (geri) | 0,885 | 0,80 | alınmadı (katkı yok, 50 bin ek özellik) |
+| Sınıf ağırlığı yok (yalnızca eşik ayarı) | 0,872 | 0,79 | tutuldu |
+| Binary TF (kelime var / yok) | 0,872 | 0,79 | tutuldu |
+| **+ harf 4-gram** | **0,885** | **0,80** | **final** |
+| + kelime bigram (geri) | 0,885 | 0,80 | alınmadı |
 
-## 5. Genel akış şeması
+**Final pipeline** (tek bir Spark MLlib `Pipeline`, [training/pipeline.py](training/pipeline.py)):
 
-### Mimari
+1. `SQLTransformer`: küçük harf, URL → `urltoken`, IP → `iptoken`, `caps_ratio` (büyük harf oranı)
+2. Kelime TF-IDF: `RegexTokenizer` → `CountVectorizer` (binary) → `IDF` → `Normalizer`
+3. Harf 4-gram TF-IDF: `RegexTokenizer` → `NGram(4)` → `HashingTF` → `IDF` → `Normalizer`
+4. `VectorAssembler` (103.929 özellik) → `LogisticRegression` (`standardization=False`, karar eşiği 0,28)
+
+Temizlik de pipeline'ın içinde olduğu için eğitim verisi ve canlı mesajlar birebir aynı işlemden geçer.
+Ayrıntılar: [reports/ablation.md](reports/ablation.md) · [reports/metrics.md](reports/metrics.md) · [reports/eda.md](reports/eda.md)
+
+</details>
+
+## Nasıl çalışır
 
 ```mermaid
 flowchart LR
-    subgraph offline["Çevrimdışı eğitim (Spark)"]
-        csv[("Kaggle<br/>train.csv")] --> split["split_data.py<br/>train / test / stream"]
-        split --> train["train.py<br/>MLlib Pipeline"]
-        train --> model[("models/<br/>toxic_pipeline")]
-        split --> eval["evaluate.py<br/>test metrikleri"]
-        model --> eval
-    end
-
-    subgraph live["Canlı akış (Docker Compose)"]
-        producer["Producer<br/>JSON, RATE mesaj/sn"] --> raw{{"Kafka<br/>comments.raw"}}
-        raw --> spark["Spark Structured Streaming<br/>PipelineModel.transform"]
-        spark --> pg[("PostgreSQL<br/>predictions")]
-        spark --> mod{{"Kafka<br/>comments.moderation"}}
-        pg --> st["Streamlit paneli<br/>:8501"]
-        raw --> ui["Canlı yayın<br/>FastAPI + WebSocket :8080"]
-        mod --> ui
-        ui -- "izleyici mesajı" --> raw
-    end
-
-    split -. stream parçası .-> producer
-    model -. yüklenir .-> spark
+    P["Producer<br/>JSON, RATE mesaj/sn"] --> R{{"Kafka<br/>comments.raw"}}
+    R --> S["Spark Structured Streaming<br/>PipelineModel.transform"]
+    S --> D[("PostgreSQL<br/>predictions")]
+    D --> ST["Streamlit<br/>:8501"]
+    S --> M{{"Kafka<br/>comments.moderation"}}
+    R --> U["Canlı yayın sayfası<br/>FastAPI + WebSocket :8080"]
+    M --> U
+    U -. "izleyici mesajı" .-> R
 ```
 
-- **Kafka:** 3 düğüm, her biri hem broker hem KRaft controller. İki topic de 3 partition ve replication factor 2.
-  Bir düğüm kapanırsa diğerleri çalışmaya devam eder. Mesaj anahtarı `comment_id`.
-- **İki topic, iki tüketici:** `comments.raw` hem Spark'a hem canlı yayın sayfasına gider. Spark'ın kararları
-  `comments.moderation` üzerinden sayfaya döner ve sayfa toksik mesajı siler.
-- **Spark:** 1 saniyelik micro-batch'ler, checkpoint ile kaldığı yerden devam eder. Her batch `foreachBatch` ile
-  hem PostgreSQL'e hem Kafka'ya yazılır.
+- **Kafka 4.3, KRaft modu:** ZooKeeper yok; 3 düğümün her biri hem broker hem controller. Topic'ler 3 partition ve
+  replication factor 2, yani bir düğüm düşse de sistem çalışır.
+- **Spark Structured Streaming:** 1 saniyelik micro-batch'ler, checkpoint ile kaldığı yerden devam eder.
+  Her batch `foreachBatch` ile hem PostgreSQL'e hem `comments.moderation` topic'ine yazılır.
+- **Model çevrimdışı eğitilir:** Kaggle verisi Spark ile %70 eğitim / %15 test / %15 canlı akış olarak bölünür;
+  akış parçası producer tarafından Kafka'ya satır satır gönderilir.
 
-### Bir yorumun yolculuğu (sequence diyagramı)
+<details>
+<summary><b>Bir yorumun yolculuğu (sequence diyagramı)</b></summary>
+<br>
 
 ```mermaid
 sequenceDiagram
     participant P as Producer
-    participant R as Kafka comments.raw
+    participant R as Kafka raw
     participant S as Spark (MLlib)
-    participant M as Kafka comments.moderation
-    participant U as Canlı yayın sayfası
+    participant M as Kafka moderation
+    participant U as Canlı yayın
     participant D as PostgreSQL
-    participant L as Streamlit
-
     P->>R: JSON yorum (key = comment_id)
-    R-->>U: yorum sohbette görünür ( … )
-    R->>S: readStream, 1 sn'lik micro-batch
+    R-->>U: sohbette görünür ( … )
+    R->>S: readStream, 1 sn'lik batch
     S->>S: temizlik → TF-IDF → LogisticRegression
-    S->>D: tahmin satırı (append)
+    S->>D: tahmin satırı
     S->>M: {prediction, probability}
-    M-->>U: toksik → mesaj silinir, temiz → ✓
-    loop her 5 sn
-        L->>D: SQL sorgusu
-        D-->>L: grafikler güncellenir
-    end
+    M-->>U: toksik → silinir, temiz → ✓
 ```
 
-Daha ayrıntılı, el çizimi görünümlü diyagramlar `docs/` klasöründe ([Excalidraw](https://excalidraw.com) ile açılır):
-[architecture.excalidraw](docs/architecture.excalidraw) (mimari, Kafka partition dağılımı),
-[flow.excalidraw](docs/flow.excalidraw) (zaman eksenli akış),
-[simple_flow.excalidraw](docs/simple_flow.excalidraw) (sade akış).
+Daha ayrıntılı, el çizimi görünümlü diyagramlar: [docs/architecture.excalidraw](docs/architecture.excalidraw),
+[docs/flow.excalidraw](docs/flow.excalidraw) ([excalidraw.com](https://excalidraw.com) ile açılır).
 
-## 6. Bulgular
+</details>
 
-### Test kümesi sonuçları (23.936 yorum, 2.434 toksik)
+## Bileşenler
 
-| Metrik | Değer |
-|---|---|
-| ROC-AUC | **0,978** |
-| PR-AUC | **0,895** |
-| F1 (toksik sınıf) | **0,802** |
-| Precision / Recall | 0,821 / 0,784 |
-| Accuracy | 0,961 (taban çizgisi "hepsi temiz": 0,898) |
+| Servis | Teknoloji | Görevi | Adres |
+| --- | --- | --- | --- |
+| `kafka-1..3` | Apache Kafka 4.3.2 (KRaft) | Mesaj kuyruğu, 3 düğümlü küme | – |
+| `kafka-init` | Kafka CLI | İki topic'i oluşturur (3 partition, RF 2) | – |
+| `producer` | Python, confluent-kafka | Akış verisini ayarlanabilir hızda gönderir | – |
+| `spark-stream` | Spark 4.3 Structured Streaming + MLlib | Canlı tahmin, sonuçları yazar | [:4040](http://localhost:4040) Spark UI |
+| `postgres` | PostgreSQL 17 | `predictions` tablosu | :5432 |
+| `dashboard` | Streamlit 1.68 | Canlı analiz paneli | [:8501](http://localhost:8501) |
+| `live-ui` | FastAPI + WebSocket | Canlı yayın ve sohbet demosu | [:8080](http://localhost:8080) |
+| `trainer` | Spark 4.3 (tek seferlik) | EDA, veri bölme, eğitim, değerlendirme | – |
 
-| | Tahmin: temiz | Tahmin: toksik |
-|---|---|---|
-| **Gerçek: temiz** | 21.085 | 417 |
-| **Gerçek: toksik** | 527 | 1.907 |
+## Hızlı başlangıç
 
-![ROC ve PR eğrileri](reports/figures/roc_pr_curves.png)
+1. **Veriyi indir:** Kaggle'dan [Jigsaw Toxic Comment Classification](https://www.kaggle.com/c/jigsaw-toxic-comment-classification-challenge/data)
+   `train.csv` dosyasını `data/raw/train.csv` olarak koy.
+2. **Akış verisini hazırla:**
+   ```bash
+   docker compose --profile tools build trainer
+   docker compose run --rm trainer python training/split_data.py
+   ```
+3. **Sistemi başlat:**
+   ```bash
+   docker compose up -d
+   ```
+4. **Aç:** canlı yayın → http://localhost:8080 · panel → http://localhost:8501 · Spark UI → http://localhost:4040
 
-Alt türlere göre yakalama oranı: `severe_toxic` %99, `obscene` %94, `insult` %92, `identity_hate` %91,
-`threat` %87, genel `toxic` %80. Ayrıntılar ve örnek tahminler: [reports/metrics.md](reports/metrics.md).
+> [!NOTE]
+> Eğitilmiş model depoda hazır gelir (`models/toxic_pipeline/`, 1,6 MB); yeniden eğitmek gerekmez.
+> Kaggle verisi lisansı gereği depoda yer almaz.
 
-### Canlı akış
+**Gereksinim:** Docker Desktop, en az 6 GB RAM ayrılmış.
 
-| Ölçüm | Değer |
-|---|---|
-| Akış hızı | 3 yorum/sn (`RATE` ile ayarlanır) |
-| Kafka → tahmin ortanca gecikme | 1,2–1,5 sn |
-| Toksik mesajın sohbetten silinmesi | 1,5–3 sn |
-| Canlı akışta F1 (gerçek etiketle) | 0,78–0,80 (test sonucuyla tutarlı) |
-| Batch süresi | 1–4 sn |
-| Toplu tahmin hızı (test kümesi) | saniyede yaklaşık 1.500 yorum |
+| Komut | Ne yapar |
+| --- | --- |
+| `docker compose run --rm trainer python training/eda.py` | Keşifsel analiz → `reports/eda.md` |
+| `docker compose run --rm trainer python training/train.py` | Modeli eğitir (~10 dk) → `models/` |
+| `docker compose run --rm trainer python training/evaluate.py` | Test metrikleri → `reports/metrics.md` |
+| `docker compose run --rm trainer python training/ablation.py` | Adım adım deney (1–2 saat) → `reports/ablation.md` |
+| `docker compose logs -f spark-stream` | Her micro-batch'in özeti |
+| `docker compose down -v` | Her şeyi durdurur ve verileri siler |
 
-**Streamlit paneli:** yorum hızı, toksik oranı, gecikme, zaman serisi, canlı doğruluk ve son işaretlenen yorumlar.
+<details>
+<summary><b>Ayarlar</b></summary>
+<br>
 
-![Streamlit paneli](docs/images/dashboard.png)
+`.env.example` dosyasını `.env` olarak kopyalayıp değiştir, sonra `docker compose up -d`.
 
-**Spark UI** (`:4040` → Structured Streaming): input rate, process rate, batch süresi. Ortadaki tepe, producer kısa
-süre durdurulup devam ettirildiğinde biriken mesajların tek batch'te işlenmesi; sistem birikmeyi hemen eritiyor.
+| Ayar | Varsayılan | Ne yapar |
+| --- | --: | --- |
+| `RATE` | 3 | Producer'ın saniyede gönderdiği yorum (sunumda 1 önerilir) |
+| `LIMIT` | 0 | Kaç yorum gönderilsin (0 = hepsi) |
+| `TRIGGER_SECONDS` | 1 | Spark micro-batch aralığı |
+| `MAX_OFFSETS_PER_TRIGGER` | 500 | Bir batch'teki en fazla mesaj |
+| `POSTGRES_DB / USER / PASSWORD` | toxic | Veritabanı bilgileri |
 
-![Spark UI akış istatistikleri](docs/images/spark_ui_statistics.png)
+</details>
 
-### Ne öğrendik
+## SSS
 
-- **Varsayılan ayarlar her zaman doğru değil.** Spark LogisticRegression her özelliği standartlaştırır. Seyrek
-  TF-IDF'te bu, nadir kelimelerin cezasını küçültüp IDF'i etkisiz bırakıyordu. Tek satırlık bu değişiklik, algoritma
-  değiştirmekten daha çok kazandırdı.
-- **Daha çok ön işleme daha iyi değil.** Stop-word çıkarmak "you" gibi hakaret sinyallerini siler; kelime
-  bigram'ları harf 4-gram'ları varken hiçbir şey katmadı ama özellik sayısını 50 bin artırdı.
-- **Sınıf ağırlığı yerine eşik ayarı.** Dengesiz veride sınıf ağırlığı kullanmak yerine eşiği doğrulamada ayarlamak
-  hem daha iyi sonuç verdi hem de modelin olasılıklarını gerçekçi bıraktı (arayüzde gösterilen oran anlamlı).
-- **Önyargı:** Modelin toksik saydığı kelimelerden biri "gay". Kimlik bildiren kelimeler eğitim verisinde sık sık
-  hakaretlerle birlikte geçtiği için model bunları tek başına da toksik sayma eğiliminde. Gerçek bir platformda bu
-  ayrıca ele alınmalı.
-- **Hız / doğruluk dengesi:** Harf 4-gram'ları doğruluğu artırdı ama batch süresini de uzattı; 3 yorum/sn için
-  yeterli, çok daha yüksek hızlarda daha fazla Spark çekirdeği gerekir.
-- **Yalnızca İngilizce:** Model İngilizce Wikipedia yorumlarıyla eğitildi; Türkçe mesajları değerlendiremez.
+<details>
+<summary><b>Türkçe mesajları da siler mi?</b></summary>
+<br>
+Hayır. Model İngilizce Wikipedia yorumlarıyla eğitildi; Türkçe mesajları değerlendiremez. Canlı yayın sayfasında da bu not sabitlenmiş mesaj olarak yazar.
+</details>
 
-## 7. Zaman çizelgesi
+<details>
+<summary><b>Neden 3 Kafka düğümü?</b></summary>
+<br>
+KRaft'ta controller'lar oylamayla (quorum) çalışır; 3 düğümle biri düşse bile kalan 2 çoğunluğu sağlar. Topic'ler replication factor 2 ile tutulduğu için veri de kaybolmaz.
+</details>
 
-![Gantt şeması](docs/images/gantt.png)
+<details>
+<summary><b>Neden iki topic var?</b></summary>
+<br>
+<code>comments.raw</code> gelen yorumları taşır ve iki tüketicisi vardır: Spark ve canlı yayın sayfası. <code>comments.moderation</code> Spark'ın kararlarını sayfaya geri taşır; sayfa toksik mesajı bu sayede siler.
+</details>
 
-Şema [docs/gantt.py](docs/gantt.py) ile üretilir; haftalar dosyadaki listeden değiştirilebilir.
+<details>
+<summary><b>Model nerede eğitiliyor?</b></summary>
+<br>
+Spark MLlib ile, akışla aynı Spark imajında (<code>trainer</code> servisi). Başka yerde (ör. Colab) eğitilecekse Spark 4.3.x <code>PipelineModel</code> olmalı, ham <code>comment_text</code> almalı ve <code>probability</code> / <code>prediction</code> üretmeli.
+</details>
 
-## 8. Çalıştırma
+<details>
+<summary><b>Sohbet çok hızlı akıyor, okunmuyor.</b></summary>
+<br>
+<code>.env</code> içinde <code>RATE=1</code> yap. Temiz bir demo için önce <code>docker compose down -v</code>, sonra <code>docker compose up -d</code>.
+</details>
 
-Gereksinim: Docker Desktop (en az 6 GB RAM ayrılmış).
-
-### Veri ve model
-
-Kaggle'dan `train.csv` dosyasını indirip `data/raw/train.csv` olarak koyun. Sonra:
-
-```bash
-docker compose --profile tools build trainer                      # ortak Spark imajı (bir kez)
-docker compose run --rm trainer python training/eda.py            # -> reports/eda.md, reports/figures/
-docker compose run --rm trainer python training/split_data.py     # -> data/splits/{train,test,stream}
-docker compose run --rm trainer python training/train.py          # -> models/toxic_pipeline/ (~10 dk)
-docker compose run --rm trainer python training/evaluate.py       # -> reports/metrics.md
-docker compose run --rm trainer python training/ablation.py       # (isteğe bağlı, 1–2 saat) -> reports/ablation.md
-```
-
-Eğitilmiş model depoda hazır geliyor (`models/toxic_pipeline/`). Yalnızca canlı akışı çalıştırmak için yine de
-`split_data.py` ile `data/splits/stream` oluşturulmalıdır.
-
-### Canlı sistem
-
-```bash
-docker compose up -d          # Kafka x3, PostgreSQL, Spark akışı, producer, Streamlit, canlı yayın
-```
-
-| Adres | Ne |
-|---|---|
-| http://localhost:8080 | Canlı yayın + sohbet (alttaki kutudan mesaj yazılabilir) |
-| http://localhost:8501 | Streamlit analiz paneli |
-| http://localhost:4040 | Spark UI → Structured Streaming |
-
-```bash
-docker compose logs -f spark-stream      # her micro-batch'in özeti
-docker compose logs kafka-init           # topic'lerin partition / replika dağılımı
-docker compose exec postgres psql -U toxic -d toxic -c "SELECT * FROM predictions ORDER BY processed_at DESC LIMIT 5;"
-docker compose down -v                   # her şeyi durdur ve verileri sil
-```
-
-Ayarlar `.env` dosyasıyla değiştirilebilir (örnek: [.env.example](.env.example)): `RATE` (mesaj/sn),
-`TRIGGER_SECONDS`, `MAX_OFFSETS_PER_TRIGGER`. Sunumda sohbetin okunabilmesi için `RATE=1` önerilir.
-
-## 9. Klasör yapısı
+<details>
+<summary><b>Klasör yapısı</b></summary>
+<br>
 
 ```
 ├── docker-compose.yml      # tüm servisler
@@ -298,6 +236,16 @@ Ayarlar `.env` dosyasıyla değiştirilebilir (örnek: [.env.example](.env.examp
 ├── db/init.sql             # predictions tablosu
 ├── spark/Dockerfile        # ortak Spark imajı
 ├── models/                 # eğitilmiş PipelineModel + model_meta.json
-├── reports/                # eda.md, metrics.md, ablation.md, grafikler
-└── docs/                   # Excalidraw diyagramları, Gantt, ekran görüntüleri
+├── reports/                # eda, metrics, ablation raporları ve grafikler
+└── docs/                   # proje raporu (PDF), diyagramlar, Gantt, ekran görüntüleri
 ```
+
+</details>
+
+## Proje
+
+Sakarya Üniversitesi, Yazılım Mühendisliği · **Data Analytics** dönem projesi · Yusuf Okur.
+Ayrıntılı dokümantasyon (veri seti, yöntemler, akış şemaları, zaman çizelgesi, bulgular):
+[docs/Project_Documentation.pdf](docs/Project_Documentation.pdf).
+
+Veri seti: Jigsaw / Conversation AI, *Toxic Comment Classification Challenge* (Kaggle).
