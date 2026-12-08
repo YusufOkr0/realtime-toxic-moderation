@@ -55,9 +55,6 @@ Her yoruma "temiz" diyen bir model de %89,8 accuracy alırdı; bu yüzden asıl 
 <img src="docs/images/report/roc_pr_en.png" width="760" alt="Test kümesinde ROC eğrisi (AUC 0,978) ve precision-recall eğrisi (AUC 0,895)">
 </p>
 
-İlk model PR-AUC 0,64'teydi. Pipeline'ın her adımı tek tek denenerek (ablasyon) 0,885'e çıkarıldı. En büyük kazanç
-yeni bir algoritmadan değil, Spark LogisticRegression'ın varsayılan `standardization` ayarını kapatmaktan geldi.
-
 ## Nasıl çalışır
 
 Sistem iki parçadan oluşur: üstte çevrimdışı model eğitimi, altta canlı akış.
